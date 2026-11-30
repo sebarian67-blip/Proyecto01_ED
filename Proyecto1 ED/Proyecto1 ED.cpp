@@ -31,7 +31,7 @@ string unirInt(List<int>* l) {
 	return r;
 }
 
-int main() {
+int main2() {
 	Trie t;
 	bool lanzo = false;
 	try { t.insert("", 1); }
