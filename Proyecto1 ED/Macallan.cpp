@@ -14,6 +14,7 @@
 #endif
 
 #include "Trie.h"
+#include "Salida.h"
 
 // Mientras C no entregue Analizador.h y Texto.h, dejar esta linea.
 // Cuando lleguen los reales, borrarla.
@@ -38,6 +39,12 @@ const string ERROR_MSG = "ERROR!! SE HA USTED EQUIVOCADO CUAL CHAVISTA, ";
 
 // Ancho interno de las cajas del menu.
 const int ANCHO_CAJA = 87;
+
+// Las dos preguntas que se hacen antes de mostrar los resultados de una consulta.
+struct OpcionesSalida {
+	bool lineas;  // incluir el texto completo de las lineas
+	bool archivo; // true = guardar en archivo, false = pantalla
+};
 
 // Limpia la consola (solo en Windows).
 void limpiarPantalla() {
@@ -83,6 +90,29 @@ void pausa(const string& mensaje = "Presione ENTER para continuar...") {
 	leerLinea(mensaje);
 }
 
+// Lee lo que escribe el usuario para buscar: sin espacios en los bordes y en minuscula.
+string leerBusqueda(const string& mensaje) {
+	return Texto::aMinuscula(recortar(leerLinea(mensaje)));
+}
+
+// Pregunta s/n hasta que respondan algo valido.
+bool preguntarSiNo(const string& pregunta) {
+	while (true) {
+		string r = Texto::aMinuscula(recortar(leerLinea(pregunta + " (s/n): ")));
+		if (r == "s" || r == "si" || r == "s\xED") return true;
+		if (r == "n" || r == "no") return false;
+		cout << ERROR_MSG << "responda s o n.\n";
+	}
+}
+
+// Pregunta si se incluyen las lineas completas y si la salida va a pantalla o a archivo.
+OpcionesSalida preguntarOpciones() {
+	OpcionesSalida o;
+	o.lineas = preguntarSiNo("Incluir el texto completo de las lineas donde aparece cada palabra?");
+	o.archivo = preguntarSiNo("Guardar la salida en un archivo de texto (si no, se muestra en pantalla)?");
+	return o;
+}
+
 // Pide el nombre del archivo y lo carga en el trie. Devuelve false si no se pudo abrir.
 bool cargarArchivo(Trie& trie, Analizador& analizador) {
 	string nombre = leerLinea("Nombre del archivo de texto (con extension): "); // sin modificar
@@ -113,6 +143,7 @@ int main() {
 	try {
 		Trie trie;
 		Analizador analizador;
+		Salida salida;
 
 		bordeCaja();
 		lineaCaja("          INDIZACION DE TEXTO CON TRIES - AXEL, MIKEL, ZACK y WIN ZHI");
@@ -163,7 +194,42 @@ int main() {
 				bordeCaja();
 				return 0;
 			}
-			else if (opcion == "1" || opcion == "2" || opcion == "3" || opcion == "4" || opcion == "5") {
+			else if (opcion == "1") {
+				limpiarPantalla();
+				try {
+					string prefijo = leerBusqueda("Prefijo: ");
+					if (prefijo.empty())
+						throw runtime_error("El prefijo no puede estar vacio.");
+
+					OpcionesSalida o = preguntarOpciones();
+					List<string>* resultados = trie.getMatches(prefijo);
+					salida.escribirListaPalabras("PALABRAS CON PREFIJO '" + prefijo + "'", resultados, &trie,
+						o.lineas, analizador.getLineas(), o.archivo);
+					delete resultados;
+				}
+				catch (const exception& ex) {
+					cout << "\n" << ERROR_MSG << ex.what() << "\n";
+				}
+				pausa("\nPresione ENTER para volver al menu...");
+				limpiarPantalla();
+			}
+			else if (opcion == "2") {
+				limpiarPantalla();
+				try {
+					string palabra = leerBusqueda("Palabra: ");
+					if (palabra.empty())
+						throw runtime_error("La palabra no puede estar vacia.");
+
+					OpcionesSalida o = preguntarOpciones();
+					salida.escribirPalabra(palabra, &trie, o.lineas, analizador.getLineas(), o.archivo);
+				}
+				catch (const exception& ex) {
+					cout << "\n" << ERROR_MSG << ex.what() << "\n";
+				}
+				pausa("\nPresione ENTER para volver al menu...");
+				limpiarPantalla();
+			}
+			else if (opcion == "3" || opcion == "4" || opcion == "5") {
 				cout << "\nEsta opcion todavia esta en construccion.\n";
 				pausa("\nPresione ENTER para volver al menu...");
 				limpiarPantalla();
@@ -175,7 +241,6 @@ int main() {
 	}
 	return 0;
 }
-
 
 //	Give me, baby
 //	Give me, give me, baby
