@@ -139,6 +139,7 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Macallan.cpp" />
     <ClCompile Include="Proyecto1 ED.cpp" />
     <ClCompile Include="WinZhitest.cpp" />
   </ItemGroup>

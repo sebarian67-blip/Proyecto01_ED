@@ -15,16 +15,11 @@
 
 #include "Trie.h"
 #include "Salida.h"
+#include "TopPalabras.h"
+#include "ListaIgnorar.h"
 
-// Mientras C no entregue Analizador.h y Texto.h, dejar esta linea.
-// Cuando lleguen los reales, borrarla.
-#define USAR_PROVISIONAL
-#ifdef USAR_PROVISIONAL
-#include "Provisional.h"
-#else
-#include "Analizador.h"
+#include "ArrayList.h"
 #include "Texto.h"
-#endif
 
 using std::cout;
 using std::cin;
@@ -90,15 +85,47 @@ void pausa(const string& mensaje = "Presione ENTER para continuar...") {
 	leerLinea(mensaje);
 }
 
+// Pasa una mayuscula a minuscula (a-z y las vocales con tilde, u con dieresis y n con tilde en Windows-1252).
+// Se hace a mano sobre unsigned char: tolower con bytes negativos (tildes) no es seguro.
+unsigned char minuscula(unsigned char c) {
+	if (c >= 'A' && c <= 'Z') return static_cast<unsigned char>(c + 32);
+	if (c == 0xC1 || c == 0xC9 || c == 0xCD || c == 0xD3 || c == 0xDA || c == 0xDC || c == 0xD1)
+		return static_cast<unsigned char>(c + 32);
+	return c;
+}
+
+string aMinuscula(const string& s) {
+	string r = s;
+	for (size_t i = 0; i < r.size(); i++)
+		r[i] = static_cast<char>(minuscula(static_cast<unsigned char>(r[i])));
+	return r;
+}
+
 // Lee lo que escribe el usuario para buscar: sin espacios en los bordes y en minuscula.
 string leerBusqueda(const string& mensaje) {
-	return Texto::aMinuscula(recortar(leerLinea(mensaje)));
+	return aMinuscula(recortar(leerLinea(mensaje)));
+}
+
+// Pide un entero positivo. Lanza runtime_error si esta vacio, no es numero o no es mayor que 0.
+int leerEnteroPositivo(const string& mensaje, const string& nombreCampo) {
+	string texto = recortar(leerLinea(mensaje));
+	if (texto.empty())
+		throw runtime_error(nombreCampo + " no puede estar vacio.");
+	for (char c : texto)
+		if (!isdigit(static_cast<unsigned char>(c)))
+			throw runtime_error(nombreCampo + " debe ser un entero positivo.");
+	if (texto.size() > 9)
+		throw runtime_error(nombreCampo + " es demasiado grande.");
+	int n = stoi(texto);
+	if (n <= 0)
+		throw runtime_error(nombreCampo + " debe ser mayor que 0.");
+	return n;
 }
 
 // Pregunta s/n hasta que respondan algo valido.
 bool preguntarSiNo(const string& pregunta) {
 	while (true) {
-		string r = Texto::aMinuscula(recortar(leerLinea(pregunta + " (s/n): ")));
+		string r = aMinuscula(recortar(leerLinea(pregunta + " (s/n): ")));
 		if (r == "s" || r == "si" || r == "s\xED") return true;
 		if (r == "n" || r == "no") return false;
 		cout << ERROR_MSG << "responda s o n.\n";
@@ -113,17 +140,39 @@ OpcionesSalida preguntarOpciones() {
 	return o;
 }
 
-// Pide el nombre del archivo y lo carga en el trie. Devuelve false si no se pudo abrir.
-bool cargarArchivo(Trie& trie, Analizador& analizador) {
+// Pide el nombre del archivo, lo lee con Texto y mete las palabras al trie.
+// Las lineas originales se copian a un ArrayList (lo que usa Salida) y se liberan las listas de Texto.
+// Devuelve false si no se pudo abrir.
+bool cargarArchivo(Trie& trie, Texto& lectura, ArrayList<string>*& lineas) {
 	string nombre = leerLinea("Nombre del archivo de texto (con extension): "); // sin modificar
 	auto ini = std::chrono::steady_clock::now();
-	if (!analizador.cargar(nombre, &trie)) {
+	try {
+		lectura.leer(nombre);
+	}
+	catch (const exception&) {
 		cout << ERROR_MSG << "no se pudo abrir el archivo '" << nombre << "'.\n";
 		return false;
 	}
+
+	// Texto numera las lineas desde 0 y Salida las usa desde 1, por eso el +1.
+	Texto::lista->goToStart();
+	while (!Texto::lista->atEnd()) {
+		Pair<string, int> p = Texto::lista->getElement();
+		trie.insert(p.key, p.value + 1);
+		Texto::lista->next();
+	}
+
+	lineas = new ArrayList<string>(1024);
+	Texto::listaLineas->goToStart();
+	while (!Texto::listaLineas->atEnd()) {
+		lineas->append(Texto::listaLineas->getElement());
+		Texto::listaLineas->next();
+	}
+	lectura.liberar(); // ya no se necesitan las listas de Texto
+
 	auto fin = std::chrono::steady_clock::now();
 	long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(fin - ini).count();
-	cout << "Archivo cargado: " << analizador.getCantidadLineas() << " lineas, "
+	cout << "Archivo cargado: " << lineas->getSize() << " lineas, "
 		<< trie.prefixCount("") << " palabras distintas (" << ms << " ms).\n";
 	return true;
 }
@@ -142,8 +191,10 @@ int main() {
 
 	try {
 		Trie trie;
-		Analizador analizador;
+		Texto lectura;
+		ArrayList<string>* lineas = nullptr; // lineas originales, la linea 1 esta en la posicion 0
 		Salida salida;
+		ListaIgnorar ignorar;
 
 		bordeCaja();
 		lineaCaja("          INDIZACION DE TEXTO CON TRIES - AXEL, MIKEL, ZACK y WIN ZHI");
@@ -152,6 +203,8 @@ int main() {
 		lineaCaja("  por cantidad de letras, las lineas donde aparecen y las mas utilizadas.");
 		bordeCaja();
 
+		if (!ignorar.cargarDesdeArchivo("ignorar.txt"))
+			cout << "Aviso: no se encontro ignorar.txt; el top no ignorara palabras.\n";
 
 		bool archivoCargado = false;
 		string opcion;
@@ -159,7 +212,7 @@ int main() {
 			// Al inicio (y despues de "Cargar otro archivo") se pide el archivo.
 			// Si no se puede abrir, el programa termina.
 			if (!archivoCargado) {
-				if (!cargarArchivo(trie, analizador))
+				if (!cargarArchivo(trie, lectura, lineas))
 					return 1;
 				archivoCargado = true;
 			}
@@ -192,6 +245,7 @@ int main() {
 				bordeCaja();
 				lineaCaja("                                 HASTA LUEGO");
 				bordeCaja();
+				delete lineas;
 				return 0;
 			}
 			else if (opcion == "1") {
@@ -204,7 +258,7 @@ int main() {
 					OpcionesSalida o = preguntarOpciones();
 					List<string>* resultados = trie.getMatches(prefijo);
 					salida.escribirListaPalabras("PALABRAS CON PREFIJO '" + prefijo + "'", resultados, &trie,
-						o.lineas, analizador.getLineas(), o.archivo);
+						o.lineas, lineas, o.archivo);
 					delete resultados;
 				}
 				catch (const exception& ex) {
@@ -221,7 +275,7 @@ int main() {
 						throw runtime_error("La palabra no puede estar vacia.");
 
 					OpcionesSalida o = preguntarOpciones();
-					salida.escribirPalabra(palabra, &trie, o.lineas, analizador.getLineas(), o.archivo);
+					salida.escribirPalabra(palabra, &trie, o.lineas, lineas, o.archivo);
 				}
 				catch (const exception& ex) {
 					cout << "\n" << ERROR_MSG << ex.what() << "\n";
@@ -229,9 +283,67 @@ int main() {
 				pausa("\nPresione ENTER para volver al menu...");
 				limpiarPantalla();
 			}
-			else if (opcion == "3" || opcion == "4" || opcion == "5") {
-				cout << "\nEsta opcion todavia esta en construccion.\n";
+			else if (opcion == "3") {
+				limpiarPantalla();
+				try {
+					int cantidad = leerEnteroPositivo("Cantidad de letras: ", "La cantidad de letras");
+
+					OpcionesSalida o = preguntarOpciones();
+					List<string>* resultados = trie.getMatchesByLength(cantidad);
+					salida.escribirListaPalabras("PALABRAS DE " + std::to_string(cantidad) + " LETRAS", resultados, &trie,
+						o.lineas, lineas, o.archivo);
+					delete resultados;
+				}
+				catch (const exception& ex) {
+					cout << "\n" << ERROR_MSG << ex.what() << "\n";
+				}
 				pausa("\nPresione ENTER para volver al menu...");
+				limpiarPantalla();
+			}
+			else if (opcion == "4") {
+				limpiarPantalla();
+				string opcionTop = "";
+				do {
+					bordeCaja();
+					lineaCaja("                              PALABRAS MAS UTILIZADAS");
+					bordeCaja();
+					lineaCaja("     1. VER TOP");
+					lineaCaja("     2. REGRESAR");
+					bordeCaja();
+					opcionTop = recortar(leerLinea("OPCION: "));
+
+					if (opcionTop == "1") {
+						try {
+							int n = leerEnteroPositivo("Cantidad de palabras en el top: ", "La cantidad de palabras");
+							bool archivo = preguntarSiNo("Guardar la salida en un archivo de texto (si no, se muestra en pantalla)?");
+
+							// MaxHeap con pares (frecuencia, palabra); la lista de palabras a ignorar se salta.
+							TopPalabras top;
+							top.cargarDesdeTrie(&trie, &ignorar);
+							ArrayList<Pair<int, string>>* resultados = top.obtenerTop(n);
+							salida.escribirTop(resultados, archivo);
+							delete resultados;
+						}
+						catch (const exception& ex) {
+							cout << "\n" << ERROR_MSG << ex.what() << "\n";
+						}
+						pausa("\nPresione ENTER para continuar...");
+						limpiarPantalla();
+					}
+					else if (opcionTop != "2") {
+						cout << ERROR_MSG << "opcion no valida. Presione ENTER...";
+						pausa("");
+						limpiarPantalla();
+					}
+				} while (opcionTop != "2");
+				limpiarPantalla();
+			}
+			else if (opcion == "5") {
+				// Se libera todo lo del archivo anterior y se vuelve a pedir otro.
+				trie.clear();
+				delete lineas;
+				lineas = nullptr;
+				archivoCargado = false;
 				limpiarPantalla();
 			}
 		} while (opcion != "6");

@@ -1,0 +1,11 @@
+=== TOP 10 PALABRAS MAS UTILIZADAS ===
+1. de - 1
+2. árbol - 1
+3. texto - 1
+4. raíz - 1
+5. prueba - 1
+6. pingüino - 1
+7. lobo - 1
+8. jabón - 1
+9. hombre - 1
+10. hola - 1
